@@ -4,79 +4,37 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Threading;
+
 using System.Windows;
 using System.Windows.Interop;
-using System.Windows.Threading;
+
 using Forms = System.Windows.Forms;
 
 internal sealed class QuickPaper : Application
 {
-    private const int HotKeyId = 1;
-    private const string HotKeyLabel = "Ctrl+Alt+F8";
-    private const int OpenMessage = 0x8001;
-    private const string ListenerName = "QuickPaper.WallpaperPicker";
-    private static readonly IntPtr MessageParent = new IntPtr(-3);
     private readonly string settings = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "QuickPaper", "folder.txt");
     private readonly Random random = new Random();
-    private HwndSource listener;
-    private Forms.NotifyIcon tray;
     private Carousel panel;
-    private bool applying;
+    private bool applying, choosing;
     private string folder;
 
     [STAThread]
     private static void Main(string[] args)
     {
-        bool firstInstance;
-        using (var instance = new Mutex(true, @"Local\QuickPaper.WallpaperPicker", out firstInstance))
-        {
-            if (!firstInstance)
-            {
-                IntPtr handle = Native.FindWindowEx(MessageParent, IntPtr.Zero, null, ListenerName);
-                if (handle != IntPtr.Zero)
-                {
-                    uint owner;
-                    Native.GetWindowThreadProcessId(handle, out owner);
-                    Native.AllowSetForegroundWindow(owner);
-                    Native.PostMessage(handle, OpenMessage, IntPtr.Zero, IntPtr.Zero);
-                }
-                return;
-            }
-
-            var application = new QuickPaper { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-            application.Startup += delegate { application.Initialize(args); };
-            application.Run();
-        }
+        var app = new QuickPaper { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.Startup += delegate {
+            app.folder = app.GetFolder();
+            if (args.Contains("--folder")) app.ChangeFolder();
+            else app.Open();
+            app.ExitIfIdle();
+        };
+        app.Run();
     }
 
-    private void Initialize(string[] args)
+    private void ExitIfIdle()
     {
-        folder = GetFolder();
-        listener = new HwndSource(new HwndSourceParameters(ListenerName) {
-            ParentWindow = MessageParent, WindowStyle = 0, Width = 0, Height = 0
-        });
-        listener.AddHook(OnMessage);
-        bool hotKey = Native.RegisterHotKey(listener.Handle, HotKeyId, 0x4003, 0x77);
-
-        var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("Открыть обои", null, delegate { Open(); });
-        menu.Items.Add("Выбрать папку…", null, delegate { ChangeFolder(); });
-        menu.Items.Add("Выход", null, delegate { Shutdown(); });
-        tray = new Forms.NotifyIcon {
-            Icon = System.Drawing.SystemIcons.Application,
-            ContextMenuStrip = menu,
-            Text = hotKey ? "QuickPaper (" + HotKeyLabel + ")" : "QuickPaper",
-            Visible = true
-        };
-        tray.MouseClick += delegate(object sender, Forms.MouseEventArgs e) {
-            if (e.Button == Forms.MouseButtons.Left) Open();
-        };
-        if (!hotKey)
-            tray.ShowBalloonTip(4500, "QuickPaper", HotKeyLabel + " занято. Открыть панель можно значком в трее.", Forms.ToolTipIcon.Info);
-        if (!args.Contains("--tray"))
-            Dispatcher.BeginInvoke(new Action(Open), DispatcherPriority.ApplicationIdle);
+        if (panel == null && !applying && !choosing) Shutdown();
     }
 
     private string GetFolder()
@@ -88,19 +46,6 @@ internal sealed class QuickPaper : Application
         }
 
         return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Web", "Wallpaper");
-    }
-
-    private IntPtr OnMessage(IntPtr handle, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
-    {
-        if (message == OpenMessage || (message == 0x0312 && wParam.ToInt32() == HotKeyId))
-        {
-            handled = true;
-            Dispatcher.BeginInvoke(new Action(delegate {
-                if (panel != null && message != OpenMessage) panel.Close();
-                else Open();
-            }));
-        }
-        return IntPtr.Zero;
     }
 
     private static IEnumerable<string> FindImages(string path)
@@ -158,9 +103,12 @@ internal sealed class QuickPaper : Application
 
     private void ChangeFolder()
     {
+        if (choosing) return;
+        choosing = true;
         bool reopen = panel != null;
         if (reopen) panel.Close();
-        if (ChooseFolder() || reopen) Open();
+        try { if (ChooseFolder() || reopen) Open(); }
+        finally { choosing = false; ExitIfIdle(); }
     }
 
     private void Open()
@@ -174,8 +122,19 @@ internal sealed class QuickPaper : Application
         } while (images.Length == 0 && ChooseFolder());
         if (images.Length == 0) return;
 
-        panel = new Carousel(images, Forms.Screen.FromPoint(Forms.Cursor.Position).Bounds, Apply, ChangeFolder);
-        panel.Closed += delegate { panel = null; };
+        panel = new Carousel(images, Forms.Screen.FromPoint(Forms.Cursor.Position).Bounds, Apply);
+        panel.SourceInitialized += delegate {
+            var source = (HwndSource)PresentationSource.FromVisual(panel);
+            source.AddHook(delegate(IntPtr hwnd, int message, IntPtr wp, IntPtr lp, ref bool handled) {
+                if (message == 0x8002 && wp.ToInt32() == 2)
+                {
+                    handled = true;
+                    Dispatcher.BeginInvoke(new Action(ChangeFolder));
+                }
+                return IntPtr.Zero;
+            });
+        };
+        panel.Closed += delegate { panel = null; ExitIfIdle(); };
         panel.Show();
         panel.Activate();
     }
@@ -188,31 +147,16 @@ internal sealed class QuickPaper : Application
             panel.Close();
             bool animated = await DesktopTransition.Apply(path, random);
             if (!animated)
-                tray.ShowBalloonTip(4500, "QuickPaper", "Обои сменились сразу. Слой анимации рабочего стола недоступен.", Forms.ToolTipIcon.Info);
+                Trace.WriteLine("Explorer wallpaper layer unavailable.");
         }
         catch (Exception error)
         {
             Trace.WriteLine(error);
-            tray.ShowBalloonTip(4500, "QuickPaper", "Не удалось применить обои. " + error.Message, Forms.ToolTipIcon.Error);
+            Forms.MessageBox.Show("Не удалось применить обои. " + error.Message, "QuickPaper");
         }
-        finally { applying = false; }
+        finally { applying = false; ExitIfIdle(); }
     }
 
-    protected override void OnExit(ExitEventArgs e)
-    {
-        if (tray != null)
-        {
-            tray.Visible = false;
-            tray.ContextMenuStrip.Dispose();
-            tray.Dispose();
-        }
-        if (listener != null)
-        {
-            Native.UnregisterHotKey(listener.Handle, HotKeyId);
-            listener.Dispose();
-        }
-        base.OnExit(e);
-    }
 }
 
 internal static class Native
@@ -233,4 +177,5 @@ internal static class Native
     [DllImport("user32.dll")] internal static extern bool ScreenToClient(IntPtr hwnd, ref System.Drawing.Point point);
     [DllImport("user32.dll")] internal static extern uint GetDpiForWindow(IntPtr hwnd);
 }
+
 

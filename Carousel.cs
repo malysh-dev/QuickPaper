@@ -17,7 +17,7 @@ internal sealed class Carousel : Window
     private const int StripHeight = 540;
     private readonly Strip strip;
 
-    internal Carousel(string[] images, System.Drawing.Rectangle monitor, Action<string> apply, Action chooseFolder)
+    internal Carousel(string[] images, System.Drawing.Rectangle monitor, Action<string> apply)
     {
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
@@ -30,7 +30,7 @@ internal sealed class Carousel : Window
         Width = monitor.Width;
         Height = monitor.Height;
         var shade = new SolidColorBrush(Color.FromArgb(128, 0, 0, 0));
-        var layout = new Grid();
+        var layout = new Grid { UseLayoutRounding = true };
         layout.RowDefinitions.Add(new RowDefinition());
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition());
@@ -44,15 +44,6 @@ internal sealed class Carousel : Window
         strip = new Strip(images, apply, shade) { Height = StripHeight };
         Grid.SetRow(strip, 1);
         layout.Children.Add(strip);
-        var choose = new Button {
-            Content = "Выбрать свои обои…", Padding = new Thickness(14, 6, 14, 6),
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
-            Foreground = Brushes.White, Background = new SolidColorBrush(Color.FromArgb(230, 40, 40, 40)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(145, 180, 180, 180)), Margin = new Thickness(0, 8, 0, 0)
-        };
-        choose.Click += delegate { chooseFolder(); };
-        Grid.SetRow(choose, 2);
-        layout.Children.Add(choose);
         Content = layout;
 
         SourceInitialized += delegate {
@@ -85,15 +76,6 @@ internal sealed class Carousel : Window
         private static readonly Pen Selection = new Pen(new SolidColorBrush(Color.FromArgb(128, 255, 255, 255)), 2);
         private readonly string[] paths;
         private readonly ImageBrush[] thumbnails;
-        private sealed class CachedTile
-        {
-            internal DateTime Modified;
-            internal ImageBrush Brush;
-            internal long Bytes;
-            internal long Used;
-        }
-        private static readonly Dictionary<string, CachedTile> cache = new Dictionary<string, CachedTile>(StringComparer.OrdinalIgnoreCase);
-        private static long cacheBytes, usage;
         private readonly double[] revealStart;
         private readonly Stopwatch opening = new Stopwatch();
         private const double RevealDuration = 285;
@@ -146,42 +128,22 @@ internal sealed class Carousel : Window
             }
             visuals.Add(outline);
             Focusable = true;
+            FocusVisualStyle = null;
             ClipToBounds = true;
             Loaded += async delegate {
 
                 // Load the central preview first, then its neighbours on alternating sides.
+                int previewWidth = (int)Math.Ceiling(500 * BaseWidth / StripHeight) + 2;
                 int middle = (paths.Length - 1) / 2;
                 for (int step = 0; step < paths.Length && !decoding.IsCancellationRequested; step++)
                 {
                     int i = step % 2 == 0 ? middle - step / 2 : middle + (step + 1) / 2;
                     string path = paths[i];
-                    DateTime modified = File.GetLastWriteTimeUtc(path);
-                    CachedTile cached;
-                    if (cache.TryGetValue(path, out cached) && cached.Modified == modified)
-                    {
-                        cached.Used = ++usage;
-                        thumbnails[i] = cached.Brush;
-                        ShowTile(i);
-                        continue;
-                    }
-                    var image = await Task.Run(() => Decode(path));
+                    var image = await Task.Run(() => Decode(path, previewWidth));
                     if (decoding.IsCancellationRequested) break;
                     if (image == null) continue;
                     var brush = new ImageBrush(image) { Stretch = Stretch.UniformToFill, Opacity = 0.88 };
                     brush.Freeze();
-                    if (cached != null) cacheBytes -= cached.Bytes;
-                    cached = new CachedTile { Brush = brush, Modified = modified, Used = ++usage,
-                        Bytes = (long)image.PixelWidth * image.PixelHeight * 4 };
-                    cache[path] = cached;
-                    cacheBytes += cached.Bytes;
-                    while (cacheBytes > 64L * 1024 * 1024 && cache.Count > 0)
-                    {
-                        string oldest = null;
-                        foreach (var item in cache)
-                            if (oldest == null || item.Value.Used < cache[oldest].Used) oldest = item.Key;
-                        cacheBytes -= cache[oldest].Bytes;
-                        cache.Remove(oldest);
-                    }
                     thumbnails[i] = brush;
                     ShowTile(i);
                     if (!decoding.IsCancellationRequested) InvalidateVisual();
@@ -224,7 +186,7 @@ internal sealed class Carousel : Window
                     dc.DrawRectangle(thumbnails[index], null, new Rect(0, 0, BaseWidth, ActualHeight));
         }
 
-        private static BitmapSource Decode(string path)
+        private static BitmapSource Decode(string path, int previewWidth)
         {
             try
             {
@@ -236,8 +198,12 @@ internal sealed class Carousel : Window
                     image.DecodePixelHeight = 500;
                     image.CacheOption = BitmapCacheOption.OnLoad;
                     image.EndInit();
-                    image.Freeze();
-                    return image;
+                    if (image.PixelWidth <= previewWidth) { image.Freeze(); return image; }
+                    var region = new Int32Rect((image.PixelWidth - previewWidth) / 2, 0, previewWidth, image.PixelHeight);
+                    // Detach the visible portrait crop from the full-width decoded source.
+                    var preview = new WriteableBitmap(new CroppedBitmap(image, region));
+                    preview.Freeze();
+                    return preview;
                 }
             }
             catch (IOException) { return null; }
@@ -315,7 +281,8 @@ internal sealed class Carousel : Window
         {
             dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
             Layout(offset);
-            double right = 0;
+            var backdrop = new GeometryGroup { FillRule = FillRule.EvenOdd };
+            backdrop.Children.Add(new RectangleGeometry(new Rect(RenderSize)));
             double now = opening.Elapsed.TotalMilliseconds;
             Rect active = Rect.Empty;
             for (int i = 0; i < tiles.Length; i++)
@@ -340,19 +307,17 @@ internal sealed class Carousel : Window
                 double scale = rect.Width / BaseWidth;
                 placement[i].Matrix = new Matrix(scale, 0, 0, scale, rect.X, rect.Y);
                 if (rect.Right <= 0 || rect.Left >= ActualWidth) continue;
-                double left = Math.Max(0, rect.Left);
-                if (left > right) dc.DrawRectangle(shade, null, new Rect(right, 0, left - right, ActualHeight));
-                right = Math.Min(ActualWidth, rect.Right);
+                if (progress == 0) continue;
+                backdrop.Children.Add(new RectangleGeometry(rect));
                 if (remaining > 0)
                 {
                     dc.PushOpacity(remaining);
                     dc.DrawRectangle(shade, null, rect);
                     dc.Pop();
                 }
-                dc.DrawRectangle(shade, null, new Rect(left, 0, right - left, rect.Top));
-                dc.DrawRectangle(shade, null, new Rect(left, rect.Bottom, right - left, ActualHeight - rect.Bottom));
             }
-            if (right < ActualWidth) dc.DrawRectangle(shade, null, new Rect(right, 0, ActualWidth - right, ActualHeight));
+            backdrop.Freeze();
+            dc.DrawGeometry(shade, null, backdrop);
 
             using (var border = outline.RenderOpen())
                 if (active.Width > 2 && active.Height > 2)
@@ -492,6 +457,7 @@ internal sealed class Carousel : Window
         }
     }
 }
+
 
 
 

@@ -1,7 +1,7 @@
-<?xml version="1.0" encoding="UTF-8"?>
+﻿<?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="{3EEF9150-C6D9-4496-A110-AB21C0F2F9BE}" Name="QuickPaper" Language="1033"
-           Version="1.0.0" Manufacturer="malysh-dev" UpgradeCode="{DC689107-647B-4059-A0C1-AED3B294CC28}">
+  <Product Id="{7E3B224B-9B33-4A16-AF2C-88EB311BB2AC}" Name="QuickPaper" Language="1033"
+           Version="1.1.0" Manufacturer="malysh-dev" UpgradeCode="{DC689107-647B-4059-A0C1-AED3B294CC28}">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited" />
     <MajorUpgrade DowngradeErrorMessage="A newer version of QuickPaper is already installed." />
     <MediaTemplate EmbedCab="yes" />
@@ -15,11 +15,16 @@
                         Target="[#Exe]" WorkingDirectory="INSTALLFOLDER" />
               <RegistryValue Root="HKCU" Key="Software\QuickPaper" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
             </Component>
+            <Component Id="Picker" Guid="{AC943653-F161-4B17-9EC4-DCD6D3BBE63E}">
+              <File Id="PickerExe" Source="$(var.AppDir)\QuickPaper.UI.exe" Name="QuickPaper.UI.exe" />
+              <RegistryValue Root="HKCU" Key="Software\QuickPaper" Name="Picker" Type="integer" Value="1" KeyPath="yes" />
+            </Component>
           </Directory>
         </Directory>
       </Directory>
       <Directory Id="ProgramMenuFolder" />
     </Directory>
-    <Feature Id="Main" Title="QuickPaper" Level="1"><ComponentRef Id="Application" /></Feature>
+    <Feature Id="Main" Title="QuickPaper" Level="1"><ComponentRef Id="Application" /><ComponentRef Id="Picker" /></Feature>
   </Product>
 </Wix>
+

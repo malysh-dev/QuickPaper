@@ -1,18 +1,22 @@
 ﻿# QuickPaper для Windows 11
 
+Карусель для выбора обоев по сочетанию **Ctrl + Alt + F8** с анимированным переходом между мониторами.
+
+![Карусель QuickPaper 1.1.0 с пользовательской подборкой обоев на рабочем столе Windows 11](docs/carousel.jpg)
+
 ## Установка на Windows 11
 
 Выполните команду в PowerShell под своей обычной учётной записью.
 
 ```powershell
-$msi = "$env:TEMP\QuickPaper.msi"; Invoke-WebRequest -UseBasicParsing https://github.com/malysh-dev/QuickPaper/releases/download/v1.0.0/QuickPaper.msi -OutFile $msi -ErrorAction Stop; Invoke-Item $msi
+$msi = "$env:TEMP\QuickPaper.msi"; Invoke-WebRequest -UseBasicParsing https://github.com/malysh-dev/QuickPaper/releases/latest/download/QuickPaper.msi -OutFile $msi -ErrorAction Stop; Invoke-Item $msi
 ```
 
-Откройте **QuickPaper** в меню «Пуск». Установщик размещает приложение в `%LOCALAPPDATA%\Programs\QuickPaper`. Удалить его можно через «Параметры → Приложения → Установленные приложения». Также можно [скачать установщик](https://github.com/malysh-dev/QuickPaper/releases/download/v1.0.0/QuickPaper.msi) и запустить двойным щелчком.
+Откройте **QuickPaper** в меню «Пуск». Установщик размещает приложение в `%LOCALAPPDATA%\Programs\QuickPaper`. Удалить его можно через «Параметры → Приложения → Установленные приложения». Также можно [скачать установщик](https://github.com/malysh-dev/QuickPaper/releases/latest/download/QuickPaper.msi) и запустить двойным щелчком.
 
 ## Откуда берутся обои
 
-При первом открытии карусель показывает системные обои из `%WINDIR%\Web\Wallpaper`. Если папка отсутствует или пуста, приложение предлагает выбрать свою. Нажмите **«Выбрать свои обои…»** в карусели, чтобы переключиться на личную коллекцию. QuickPaper сохраняет путь и при каждом открытии перечитывает папку вместе с подпапками.
+При первом открытии карусель показывает системные обои из `%WINDIR%\Web\Wallpaper`. Если папка отсутствует или пуста, приложение предлагает выбрать свою. Чтобы переключиться на личную коллекцию, щёлкните правой кнопкой по значку QuickPaper в трее и выберите **«Выбрать папку…»**. QuickPaper сохраняет путь и при каждом открытии перечитывает папку вместе с подпапками.
 
 ## Управление
 
@@ -23,9 +27,8 @@ $msi = "$env:TEMP\QuickPaper.msi"; Invoke-WebRequest -UseBasicParsing https://gi
 
 При смене обоев QuickPaper случайно выбирает один из четырёх переходов на одну секунду. Это плавное смешивание, волна, раскрытие круга и сжатие круга. Переход рисуется под значками в общих координатах рабочего стола. При двух мониторах новые обои появляются со стороны дополнительного экрана и завершают переход на основном. Оба экрана используют одни часы анимации. Чтобы увидеть его целиком, откройте панель на свободном рабочем столе. Положение и масштаб обоев берутся из параметров персонализации Windows. Если Explorer не предоставляет слой анимации, приложение сразу применяет фон.
 
-Для сборки приложения запустите `Build.ps1` в Windows PowerShell. Скрипт использует компилятор .NET Framework из Windows и собирает исполняемый файл Any CPU. Параметр запуска `--tray` оставляет приложение в области уведомлений без открытия панели.
+Для сборки приложения запустите `Build.ps1` в Windows PowerShell. Для сборки нужны компилятор .NET Framework из Windows и LLVM-MinGW (команда `i686-w64-mingw32-clang` в PATH или параметр `-CC`). Скрипт собирает QuickPaper.exe для трея и QuickPaper.UI.exe для карусели. Держите их в одной папке. После выбора обоев или закрытия карусели процесс интерфейса завершается. Параметр запуска `--tray` оставляет приложение в области уведомлений без открытия панели.
 
-Чтобы собрать MSI с WiX Toolset 3.14, после сборки приложения выполните `candle -dAppExe=QuickPaper.exe QuickPaper.wxs` и `light QuickPaper.wixobj`.
+Чтобы собрать MSI с WiX Toolset 3.14, после сборки приложения выполните `candle -dAppDir=. -dAppExe=QuickPaper.exe QuickPaper.wxs` и `light QuickPaper.wixobj`.
 
 Оформление и выбор переходов воспроизведены по [конфигурации из ролика](https://github.com/tgiabel/linux-ui-config/tree/main/.config/quickshell/hyprquickpaper) и [исходникам awww](https://codeberg.org/LGFae/awww/src/branch/main/client/src/imgproc.rs).
-
