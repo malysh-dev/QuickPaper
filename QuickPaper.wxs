@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="{3EEF9150-C6D9-4496-A110-AB21C0F2F9BE}" Name="QuickPaper" Language="1033"
+           Version="1.0.0" Manufacturer="malysh-dev" UpgradeCode="{DC689107-647B-4059-A0C1-AED3B294CC28}">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of QuickPaper is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="UserPrograms" Name="Programs">
+          <Directory Id="INSTALLFOLDER" Name="QuickPaper">
+            <Component Id="Application" Guid="{BE0DA6C6-E323-405A-B2E9-0B98A529790A}">
+              <File Id="Exe" Source="$(var.AppExe)" Name="QuickPaper.exe" />
+              <Shortcut Id="Launch" Directory="ProgramMenuFolder" Name="QuickPaper"
+                        Target="[#Exe]" WorkingDirectory="INSTALLFOLDER" />
+              <RegistryValue Root="HKCU" Key="Software\QuickPaper" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
+    <Feature Id="Main" Title="QuickPaper" Level="1"><ComponentRef Id="Application" /></Feature>
+  </Product>
+</Wix>
