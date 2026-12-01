@@ -2,10 +2,10 @@
 
 ## Установка на Windows 11
 
-Выполните команду в Терминале Windows под своей обычной учётной записью.
+Выполните команду в PowerShell под своей обычной учётной записью.
 
 ```powershell
-msiexec /i https://github.com/malysh-dev/QuickPaper/releases/download/v1.0.0/QuickPaper.msi
+$msi = "$env:TEMP\QuickPaper.msi"; Invoke-WebRequest -UseBasicParsing https://github.com/malysh-dev/QuickPaper/releases/download/v1.0.0/QuickPaper.msi -OutFile $msi -ErrorAction Stop; Invoke-Item $msi
 ```
 
 Откройте **QuickPaper** в меню «Пуск». Установщик размещает приложение в `%LOCALAPPDATA%\Programs\QuickPaper`. Удалить его можно через «Параметры → Приложения → Установленные приложения». Также можно [скачать установщик](https://github.com/malysh-dev/QuickPaper/releases/download/v1.0.0/QuickPaper.msi) и запустить двойным щелчком.
